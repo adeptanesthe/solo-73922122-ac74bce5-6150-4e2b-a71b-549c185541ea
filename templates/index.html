@@ -12,6 +12,7 @@
     <h1>再生纸厂 · 两种收料判级回测</h1>
     <p class="subtitle">
       上传入厂 CSV 与化验回单 CSV，按“有记录的分钟”回放：同一分钟先判级、后处理回单。
+      <strong>预检回单早于批次到厂时只记入历史、暂不训练</strong>，批次到厂后才用截至当时最新的一张补训。
       两套最近质心分类器同源于内置标注样本，<strong>固定模型</strong>永不更新，
       <strong>自适应模型</strong>随回单增量更新；距离相等时判<strong>不合格</strong>。
     </p>
@@ -62,12 +63,17 @@
         <form action="/sample/demo" method="post">
           <button type="submit" id="btn-load-demo" class="btn btn-accent">载入演示样例（可演示改判）</button>
         </form>
+        <form action="/sample/early" method="post">
+          <button type="submit" id="btn-load-early" class="btn btn-accent">载入“预检回单早到”修复演示</button>
+        </form>
         <form action="/sample/tie" method="post">
           <button type="submit" id="btn-load-tie" class="btn">载入“等距判不合格”样例</button>
         </form>
         <div class="sample-links">
           <a href="/samples/demo_inbound.csv" download>演示·入厂 CSV</a>
           <a href="/samples/demo_lab.csv" download>演示·化验 CSV</a>
+          <a href="/samples/early_inbound.csv" download>早到·入厂 CSV</a>
+          <a href="/samples/early_lab.csv" download>早到·化验 CSV</a>
           <a href="/samples/tie_inbound.csv" download>等距·入厂 CSV</a>
           <a href="/samples/tie_lab.csv" download>等距·化验 CSV</a>
         </div>
@@ -130,6 +136,13 @@
         当前数据：{{ state.dataset.inbound_name }}（{{ state.dataset.inbound_count }} 批） ·
         {{ state.dataset.lab_name }}（{{ state.dataset.lab_count }} 张回单）
         {% if sample_case %}· 内置样例 {{ sample_case }}{% endif %}
+        {% if state.played_minute_count > 0 %}
+        · 已出单/记录 <strong>{{ state.recorded_receipt_count }}</strong> 张
+        · <strong>实际训练应用 {{ state.applied_receipt_count }}</strong> 张
+        {% if state.pending_inbound_batch_count > 0 %}
+        · <span class="pending-inbound-text">待入厂 {{ state.pending_inbound_batch_count }} 批</span>
+        {% endif %}
+        {% endif %}
       </span>
       {% endif %}
     </div>
@@ -138,7 +151,7 @@
   {% if state %}
   <!-- ================= 3. 错收 / 漏收 ================= -->
   <section class="card" id="results">
-    <h2><span class="step-no">3</span>错收 / 漏收批号（按已回放的最新回单）</h2>
+    <h2><span class="step-no">3</span>错收 / 漏收批号（按入厂当时判级 × 最新回单核对）</h2>
 
     <div class="lists-grid">
       {% for model_key, model_title in [("fixed", "固定模型（不更新）"), ("adaptive", "自适应模型（随回单更新）")] %}
@@ -177,6 +190,7 @@
         <span class="score-item wr">漏收 <b id="count-{{ model_key }}-wr">{{ state.counts[model_key].wrong_reject }}</b></span>
         <span class="score-item ok">判对 <b>{{ state.counts[model_key].correct }}</b></span>
         <span class="score-item pending">待回单 <b>{{ state.counts[model_key].pending }}</b></span>
+        <span class="score-item inbound">待入厂 <b>{{ state.pending_inbound_batch_count }}</b></span>
       </div>
       {% endfor %}
     </div>
@@ -205,7 +219,7 @@
         <tbody>
         {% for model_key, model_title in [("fixed", "固定模型"), ("adaptive", "自适应模型")] %}
           {% set m = state.models[model_key] %}
-          <tr class="model-head"><td colspan="4">{{ model_title }}{% if model_key == "adaptive" %} · 已应用 {{ m.receipts_applied }} 张回单（{{ m.distinct_receipt_batches }} 批，单张 O(1) 更新）{% endif %}</td></tr>
+          <tr class="model-head"><td colspan="4">{{ model_title }}{% if model_key == "adaptive" %} · 已应用 {{ m.receipts_applied }} 张回单（{{ m.distinct_receipt_batches }} 批，单张 O(1) 更新；仅计实际用于训练的回单，早到回单到厂补训时才计入）{% endif %}</td></tr>
           <tr>
             <td><span class="tag tag-q">合格</span></td>
             <td>{{ "%.4f"|format(m.centroids.qualified[0]) }}</td>
@@ -232,7 +246,7 @@
       <table id="batch-table" class="batch-table">
         <thead>
         <tr>
-          <th>批号</th><th>入厂分钟</th><th>含水率</th><th>白度</th>
+          <th>批号</th><th>入厂分钟</th><th>入厂状态</th><th>含水率</th><th>白度</th>
           <th>固定判级</th><th>自适应判级</th>
           <th>最新回单</th><th>固定对账</th><th>自适应对账</th>
         </tr>
@@ -240,9 +254,16 @@
         <tbody>
         {% for b in state.batches %}
         {% set row_err = b.error_adaptive if b.error_adaptive else b.error_fixed %}
-        <tr data-batch="{{ b.batch }}" class="row-{{ row_err or 'ok' }} {{ 'row-corrected' if b.receipt and b.receipt.revised else '' }}">
+        <tr data-batch="{{ b.batch }}" class="row-{{ row_err or 'ok' }} {{ 'row-corrected' if b.receipt and b.receipt.revised else '' }} {{ 'row-pending-inbound' if b.pending_inbound else '' }}">
           <td class="batch-id" data-batch="{{ b.batch }}"><strong>{{ b.batch }}</strong></td>
           <td>{{ b.minute }}</td>
+          <td data-testid="inbound-status-{{ b.batch }}">
+            {% if b.pending_inbound %}
+              <span class="badge badge-inbound-pending pending-inbound" data-role="inbound-status">待入厂</span>
+            {% else %}
+              <span class="badge badge-inbound-done" data-role="inbound-status">已到厂</span>
+            {% endif %}
+          </td>
           <td>{{ b.moisture }}</td>
           <td>{{ b.whiteness }}</td>
           <td>
@@ -250,28 +271,39 @@
               <span class="verdict verdict-{{ b.pred_fixed.label_name }}">
                 {{ b.pred_fixed.label_cn }}{% if b.pred_fixed.tie %}<em class="tie">等距→不合格</em>{% endif %}
               </span>
-            {% else %}<span class="muted">本分钟未回放</span>{% endif %}
+            {% else %}<span class="badge badge-inbound-pending">待入厂</span>{% endif %}
           </td>
           <td>
             {% if b.pred_adaptive %}
               <span class="verdict verdict-{{ b.pred_adaptive.label_name }}">
                 {{ b.pred_adaptive.label_cn }}{% if b.pred_adaptive.tie %}<em class="tie">等距→不合格</em>{% endif %}
               </span>
-            {% else %}<span class="muted">本分钟未回放</span>{% endif %}
+            {% else %}<span class="badge badge-inbound-pending">待入厂</span>{% endif %}
           </td>
-          <td>
+          <td class="receipt-cell">
             {% if b.receipt %}
-              第{{ b.receipt.minute }}分钟
+              <span class="receipt-minute" title="原出单分钟">出单 {{ b.receipt.minute }}′</span>
               <span class="verdict verdict-{{ 'qualified' if b.receipt.qualified == 1 else 'unqualified' }}">{{ b.receipt.label_cn }}</span>
+              {% if b.receipt.early and b.pending_inbound %}
+                <span class="badge badge-early" data-batch="{{ b.batch }}">预检早到 · 待入厂，暂不训练</span>
+              {% elif b.receipt.trained_minute and b.receipt.trained_minute != b.receipt.minute %}
+                <span class="badge badge-catchup" data-batch="{{ b.batch }}">第{{ b.receipt.trained_minute }}′到厂补训</span>
+              {% endif %}
               {% if b.receipt.revised %}<span class="badge badge-correction correction-badge" data-batch="{{ b.batch }}">改判</span>{% endif %}
               {% if b.receipt_history|length > 1 %}
               <div class="history muted">
                 {% for h in b.receipt_history %}
-                  <span>{{ h.minute }}′:{{ h.label_cn }}</span>{% if not loop.last %} → {% endif %}
+                  <span class="hist-{{ h.status }}" title="{% if h.trained_minute %}实际训练第{{ h.trained_minute }}分钟{% elif h.early %}早到回单，入厂前不训练{% endif %}">
+                    {{ h.minute }}′:{{ h.label_cn
+                    }}{% if h.applied and h.trained_minute and h.trained_minute != h.minute %}<em class="hist-train">（{{ h.trained_minute }}′训）</em>{% endif
+                    %}{% if not h.applied and h.status == 'superseded' %}<em class="hist-skip">（未采用）</em>{% endif %}
+                  </span>{% if not loop.last %} → {% endif %}
                 {% endfor %}
               </div>
               {% endif %}
-            {% else %}<span class="muted">暂无已回放回单</span>{% endif %}
+            {% else %}
+              {% if b.pending_inbound %}<span class="muted">待入厂</span>{% else %}<span class="muted">暂无已回放回单</span>{% endif %}
+            {% endif %}
           </td>
           <td>
             {% if b.error_fixed == 'wrong_accept' %}<span class="err wa">错收</span>
@@ -294,7 +326,11 @@
 
   <!-- ================= 6. 时间线 ================= -->
   <section class="card" id="timeline">
-    <h2>回放时间线（每分钟：先判级，后回单）</h2>
+    <h2>回放时间线（每分钟：先用分钟初质心判级，再补训早到回单，后处理新回单）</h2>
+    <p class="hint" id="timeline-hint">
+      每张回单保留其<strong>原出单分钟</strong>；预检早到回单先记历史、暂不训练，批号到厂补训时另标<strong>实际训练分钟</strong>。
+      顶部与质心表中的“已应用回单数”只计<strong>实际用于训练</strong>的回单（被更新回单覆盖、从未训练的早到回单不计入）。
+    </p>
     {% if state.minute_log %}
     <ol class="timeline-list">
       {% for block in state.minute_log|reverse %}
@@ -302,7 +338,7 @@
         <h3>第 {{ block.minute }} 分钟</h3>
         {% if block.classifications %}
         <div class="tl-classify">
-          <span class="tl-label">入厂判级：</span>
+          <span class="tl-label">入厂判级（分钟初质心）：</span>
           {% for c in block.classifications %}
           <span class="tl-item" data-batch="{{ c.batch }}">
             {{ c.batch }} → 固定<strong class="v-{{ c.fixed.label_name }}">{{ c.fixed.label_cn }}</strong>
@@ -312,12 +348,32 @@
           {% endfor %}
         </div>
         {% endif %}
+        {% if block.catchups %}
+        <div class="tl-catchups">
+          <span class="tl-label">到厂补训（早到回单只取截至本分钟最新一张）：</span>
+          {% for c in block.catchups %}
+          <span class="tl-item catchup" data-batch="{{ c.batch }}">
+            {{ c.batch }} 入厂 → 采用<strong>原出单第{{ c.original_minute }}分钟</strong>的
+            <strong class="v-{{ 'qualified' if c.qualified == 1 else 'unqualified' }}">{{ c.label_cn }}</strong>
+            回单训练一次<span class="train-minute">（实际训练第{{ c.trained_minute }}分钟）</span>
+          </span>
+          {% endfor %}
+        </div>
+        {% endif %}
         {% if block.receipts %}
         <div class="tl-receipts">
-          <span class="tl-label">处理回单：</span>
+          <span class="tl-label">本分钟出单回单：</span>
           {% for r in block.receipts %}
-          <span class="tl-item receipt" data-batch="{{ r.batch }}">
+          <span class="tl-item receipt {{ 'is-early' if r.early and not r.applied else 'is-trained' }}" data-batch="{{ r.batch }}">
             {{ r.batch }} → <strong class="v-{{ 'qualified' if r.qualified == 1 else 'unqualified' }}">{{ r.label_cn }}</strong>
+            <span class="receipt-minutes">原出单第{{ r.issue_minute }}分钟</span>
+            {% if r.early and not r.applied %}
+              <span class="badge badge-early">预检早到 · 批号第{{ r.inbound_minute }}分钟才入厂 · 已记历史，暂不训练</span>
+            {% elif r.trained_minute and r.trained_minute != r.issue_minute %}
+              <span class="badge badge-catchup">实际第{{ r.trained_minute }}分钟到厂时训练</span>
+            {% else %}
+              <span class="badge badge-trained">第{{ r.trained_minute or r.issue_minute }}分钟已训练</span>
+            {% endif %}
             {% if r.correction %}
               <span class="badge badge-correction correction-badge">改判：{{ r.previous_label_cn }}→{{ r.label_cn }}，已替换旧标签贡献</span>
             {% endif %}
@@ -329,7 +385,7 @@
       {% endfor %}
     </ol>
     {% else %}
-    <p class="muted">尚未推进。点击“单步推进”或“直接跑完”开始。</p>
+    <p class="muted">尚未推进。点击“单步推进”或“直接跑完”开始。预检早到回单会先记入历史并标记“待入厂”，批号到厂后才参与训练。</p>
     {% endif %}
   </section>
 

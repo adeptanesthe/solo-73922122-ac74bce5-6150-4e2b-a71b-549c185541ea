@@ -207,3 +207,25 @@ code { background: #eef2ff; padding: 1px 6px; border-radius: 6px; font-size: 12.
 @media (max-width: 900px) {
   .upload-grid, .grid-2, .lists-grid, .score-row, .file-row { grid-template-columns: 1fr; }
 }
+
+/* early receipts / pending intake (预检回单早到修复) */
+.badge-inbound-pending { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+.badge-inbound-done { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+.badge-early { background: #ffedd5; color: #9a3412; border: 1px solid #fdba74; margin-left: 6px; }
+.badge-catchup { background: #e0e7ff; color: #3730a3; border: 1px solid #a5b4fc; margin-left: 6px; }
+.badge-trained { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; margin-left: 6px; }
+.pending-inbound-text { color: #92400e; font-weight: 700; }
+.score-item.inbound b { color: #b45309; }
+tr.row-pending-inbound td { opacity: 0.72; }
+tr.row-pending-inbound td.batch-id strong { color: #92400e; }
+.receipt-cell { white-space: normal !important; min-width: 210px; }
+.receipt-minute, .receipt-minutes { color: var(--muted); font-size: 12px; margin-right: 2px; }
+.hist-train { font-style: normal; color: #3730a3; }
+.hist-skip { font-style: normal; color: #b45309; text-decoration: line-through; }
+.hist-superseded { opacity: 0.65; }
+.tl-catchups { font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; margin-top: 6px; }
+.tl-item.catchup { border-color: #a5b4fc; background: #eef2ff; }
+.tl-item.receipt.is-early { border-color: #fdba74; background: #fff7ed; }
+.tl-item.receipt.is-trained { border-color: #bbf7d0; background: #f0fdf4; }
+.train-minute { color: #3730a3; font-size: 12.5px; }
+.timeline-minute:has(.is-early) { border-left-color: #ea580c; }

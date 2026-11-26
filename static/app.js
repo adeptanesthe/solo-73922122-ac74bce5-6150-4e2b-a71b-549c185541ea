@@ -107,14 +107,22 @@
       var truthKnown = !!b.receipt;
       var fill = !truthKnown ? "#2563eb" : (b.receipt.qualified === 1 ? "#14b8a6" : "#f43f5e");
       var wrong = b.error_fixed || b.error_adaptive;
-      layer.appendChild(el("circle", {
-        cx: X(b.moisture), cy: Y(b.whiteness), r: 6.5, fill: fill,
-        stroke: wrong ? "#b91c1c" : "#ffffff", "stroke-width": wrong ? 2.5 : 1.5
-      }));
+      var pending = !!b.pending_inbound;
+      var attrs = {
+        cx: X(b.moisture), cy: Y(b.whiteness), r: pending ? 6 : 6.5,
+        fill: pending ? "#fffbeb" : fill,
+        "fill-opacity": pending ? "0.85" : "1",
+        stroke: pending ? "#d97706" : (wrong ? "#b91c1c" : "#ffffff"),
+        "stroke-width": pending ? 2.2 : (wrong ? 2.5 : 1.5),
+        "stroke-dasharray": pending ? "3 2" : null
+      };
+      Object.keys(attrs).forEach(function (k) { if (attrs[k] === null) delete attrs[k]; });
+      layer.appendChild(el("circle", attrs));
       var t = el("text", {
         x: X(b.moisture) + 8, y: Y(b.whiteness) - 7,
-        "font-size": 10.5, "font-weight": 700, fill: "#1e293b"
-      }, b.batch);
+        "font-size": 10.5, "font-weight": 700,
+        fill: pending ? "#92400e" : "#1e293b"
+      }, b.batch + (pending ? "·待入厂" : ""));
       layer.appendChild(t);
     });
 

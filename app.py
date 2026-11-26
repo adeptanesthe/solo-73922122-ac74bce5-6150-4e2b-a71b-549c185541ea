@@ -35,6 +35,9 @@ SAMPLE_CASES = {
     "recheck": ("demo_inbound.csv", "demo_lab.csv", "改判演示"),
     "tie": ("tie_inbound.csv", "tie_lab.csv", "等距判不合格演示"),
     "equidistant": ("tie_inbound.csv", "tie_lab.csv", "等距判不合格演示"),
+    "early": ("early_inbound.csv", "early_lab.csv", "预检回单早到修复演示"),
+    "precheck": ("early_inbound.csv", "early_lab.csv", "预检回单早到修复演示"),
+    "early-receipt": ("early_inbound.csv", "early_lab.csv", "预检回单早到修复演示"),
 }
 
 
@@ -224,7 +227,8 @@ def create_app() -> Flask:
             try:
                 eng = load_sample(sample)
                 if autorun:
-                    eng.run_all()
+                    with STATE.lock:
+                        eng.run_all()
             except UploadError as exc:
                 error = str(exc)
 
